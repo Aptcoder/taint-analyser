@@ -1,21 +1,21 @@
-import ast
+import ast, os
 
 class Walker(ast.NodeVisitor):
     def generic_visit(self, node):
         print(type(node).__name__)
         return super().generic_visit(node)
 
+# read all files in example
 
-files = [
-    "example/01_direct_flow.py",
-    "example/02_flow_through.py",
-    "example/03_clean_no_source.py",
-    "example/04_clean_source_no_sink.py",
-    "example/05_clear_taint.py",
-    "example/06_taint_branch.py",
-    "example/07_os_system.py",
-    "example/08_function_call_sink.py"
-]
+files = []
+
+# for file in os.scandir("example"):
+#     if file.is_file():
+#         files.append(file.path)
+
+for file in os.scandir("break"):
+    if file.is_file():
+        files.append(file.path)
 
 # source = open(files[5]).read()
 # tree = ast.parse(source)
@@ -23,7 +23,7 @@ files = [
 
 
 
-SINKS = ["eval", "exec", "os.system"]
+SINKS = ["eval", "exec", "os.system", "sys.argv"]
 
 class TaintAnalyzer(ast.NodeVisitor):
     def __init__(self):
@@ -41,6 +41,8 @@ class TaintAnalyzer(ast.NodeVisitor):
             for args in node.args:
                 if self.is_tainted_expr(args):
                     return True
+        if self.is_sys_argv(node):
+            return True
         # A binary op like  a + b  — tainted if EITHER side is tainted
         if isinstance(node, ast.BinOp):
             return self.is_tainted_expr(node.left) or self.is_tainted_expr(node.right)
@@ -55,6 +57,16 @@ class TaintAnalyzer(ast.NodeVisitor):
             return f'{func.value.id}.{func.attr}'
 
         return None
+
+    def is_sys_argv(self, node):
+        if (isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name)
+                and node.value.id == "sys"
+                and node.attr == "argv"):
+            return True
+        if isinstance(node, ast.Subscript):
+            return self.is_sys_argv(node.value)
+        return False
 
     def visit_Assign(self, node):
         # node.targets is a list; for our subset assume one simple Name target
